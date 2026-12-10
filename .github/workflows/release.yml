@@ -1,0 +1,72 @@
+name: Build & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Configure CMake
+        run: cmake -S . -B build -G "NMake Makefiles" -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build Hiddeer & tests
+        run: cmake --build build
+
+      - name: Run unit tests
+        run: .\build\hiddeer_tests.exe
+
+      - name: Stage release artifacts
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Path dist -Force | Out-Null
+          Copy-Item build\Hiddeer.exe dist\Hiddeer.exe -Force
+          $hash = (Get-FileHash dist\Hiddeer.exe -Algorithm SHA256).Hash
+          "$hash  Hiddeer.exe" | Out-File -FilePath dist\Hiddeer.exe.sha256 -Encoding ascii
+          Write-Host "SHA256: $hash"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Hiddeer-win64
+          path: |
+            dist/Hiddeer.exe
+            dist/Hiddeer.exe.sha256
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: Hiddeer ${{ github.ref_name }}
+          generate_release_notes: true
+          body: |
+            ## Hiddeer ${{ github.ref_name }}
+
+            原生 Win32 C++17 单文件绿色工具（静态链接 CRT，零外部依赖，兼容 Wallpaper Engine 与 TranslucentTB）。
+
+            ### 使用说明
+            - **短按鼠标前进侧键 `X2`**：瞬时切换显示 / 隐藏桌面图标
+            - **长按鼠标前进侧键 `X2`（默认 0.5 秒）**：完全隐藏桌面图标与底部任务栏（含输入法、时间、托盘等），保留纯净壁纸
+            - **再次短按或长按 `X2`**：恢复任务栏及之前的图标状态
+            - **应急恢复快捷键**：`Ctrl + Alt + Shift + D`
+
+            下载下方 `Hiddeer.exe` 直接双击运行即可。
+          files: |
+            dist/Hiddeer.exe
+            dist/Hiddeer.exe.sha256
